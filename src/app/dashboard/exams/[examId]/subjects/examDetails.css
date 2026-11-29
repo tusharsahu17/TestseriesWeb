@@ -172,8 +172,141 @@
 
 .dashboard-test-count {
   color: #6366f1;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
+  white-space: nowrap;
+}
+
+.dashboard-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 15px;
+}
+
+.dashboard-card-header h2 {
+  margin-bottom: 0;
+}
+
+.dashboard-total-tests-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #f0efff;
+  color: #4f46e5;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.dashboard-test-breakdown-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dashboard-test-breakdown-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 13px;
+  border: 1px solid #edf0f4;
+  border-radius: 11px;
+  text-decoration: none;
+  color: inherit;
+  transition: 0.2s;
+}
+
+.dashboard-test-breakdown-item:hover {
+  border-color: #d8d6ff;
+  background: #fafaff;
+}
+
+.dashboard-test-breakdown-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.dashboard-test-breakdown-icon.tone-indigo {
+  background: #eef2ff;
+  color: #4f46e5;
+}
+
+.dashboard-test-breakdown-icon.tone-violet {
+  background: #f5f3ff;
+  color: #7c3aed;
+}
+
+.dashboard-test-breakdown-icon.tone-emerald {
+  background: #ecfdf5;
+  color: #059669;
+}
+
+.dashboard-test-breakdown-icon.tone-amber {
+  background: #fffbeb;
+  color: #d97706;
+}
+
+.dashboard-test-breakdown-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.dashboard-test-breakdown-info strong {
+  display: block;
+  font-size: 12px;
+  color: #111827;
+}
+
+.dashboard-test-breakdown-info span {
+  display: block;
+  font-size: 10px;
+  color: #929bab;
+  margin-top: 2px;
+}
+
+.dashboard-test-breakdown-count {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.dashboard-test-breakdown-count strong {
+  display: block;
+  font-size: 16px;
+  line-height: 1.1;
+  color: #111827;
+}
+
+.dashboard-test-breakdown-count span {
+  display: block;
+  font-size: 10px;
+  color: #929bab;
+}
+
+.dashboard-view-all-tests-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 9px;
+  background: #f5f3ff;
+  color: #5b4de5;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: 0.2s;
+}
+
+.dashboard-view-all-tests-link:hover {
+  background: #ebe7ff;
 }
 
 .dashboard-requirements {

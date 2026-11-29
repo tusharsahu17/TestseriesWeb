@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { getData } from "../../../../../services/apiClient";
 import { ENDPOINTS } from "../../../../../constants/apiEndpoints";
@@ -48,7 +48,19 @@ const formatTestTypeLabel = (testType: string): string => {
 
 export default function ExamTestsPage() {
   const params = useParams();
+  const searchParams = useSearchParams();
   const examId = params.examId as string;
+
+  const rawSubject = searchParams.get("subject");
+  const initialSubject =
+    rawSubject && rawSubject.trim().toUpperCase() !== "ALL"
+      ? rawSubject.trim()
+      : "ALL";
+  const rawTestType = searchParams.get("testType");
+  const initialTestType =
+    rawTestType && rawTestType.trim().toUpperCase() !== "ALL"
+      ? rawTestType.trim().toLowerCase()
+      : "ALL";
 
   const [examTitle, setExamTitle] = useState<string>("Available Tests");
   const [tests, setTests] = useState<AvailableTestItem[]>([]);
@@ -56,8 +68,8 @@ export default function ExamTestsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [subjectFilter, setSubjectFilter] = useState("ALL");
-  const [testTypeFilter, setTestTypeFilter] = useState("ALL");
+  const [subjectFilter, setSubjectFilter] = useState(initialSubject);
+  const [testTypeFilter, setTestTypeFilter] = useState(initialTestType);
 
   const fetchExamTests = useCallback(async () => {
     if (!examId) return;
