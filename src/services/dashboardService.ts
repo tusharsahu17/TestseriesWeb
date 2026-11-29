@@ -1183,6 +1183,103 @@ export const dashboardService = {
     const raw = await putData<unknown>(ENDPOINTS.USER_PROFILE, payload);
     return normalizeStudentProfile(raw);
   },
+
+  async getExamTests(
+    examId: string,
+    subjectsList: Array<{ id?: string | number; _id?: string | number; name?: string }> = [],
+  ): Promise<AvailableTestItem[]> {
+    const [examTestsRes, userTestsRes, fetchedSubjectsRes] = await Promise.allSettled([
+      getData<unknown>(`${ENDPOINTS.EXAMS}/${examId}/tests?is_published=true`),
+      this.getAvailableTests({ examId }),
+      subjectsList.length > 0
+        ? Promise.resolve(subjectsList)
+        : getData<Array<{ id?: string | number; _id?: string | number; name?: string }>>(
+            `${ENDPOINTS.EXAMS}/${examId}/subjects`,
+          ),
+    ]);
+
+    const userTestsList = userTestsRes.status === 'fulfilled' ? userTestsRes.value.all : [];
+    const userTestsById = new Map<string, AvailableTestItem>(userTestsList.map((t) => [t.id, t]));
+
+    const resolvedSubjects =
+      fetchedSubjectsRes.status === 'fulfilled' && Array.isArray(fetchedSubjectsRes.value)
+        ? fetchedSubjectsRes.value
+        : subjectsList;
+
+    let resolvedTests: AvailableTestItem[] = [];
+    const seen = new Set<string>();
+
+    if (examTestsRes.status === 'fulfilled' && examTestsRes.value) {
+      const normalized = normalizeAvailableTestsArray(examTestsRes.value)
+        .filter((item) => item.isPublished ?? true)
+        .map((item) => {
+          const enriched = userTestsById.get(item.id);
+          return enriched
+            ? {
+                ...item,
+                ...enriched,
+                examId: item.examId || enriched.examId || examId,
+                subjectName: enriched.subjectName || item.subjectName,
+                testType: item.testType || enriched.testType || null,
+              }
+            : {
+                ...item,
+                examId: item.examId || examId,
+              };
+        });
+
+      for (const test of normalized) {
+        if (test.id && !seen.has(test.id)) {
+          seen.add(test.id);
+          resolvedTests.push(test);
+        }
+      }
+    }
+
+    if (resolvedTests.length === 0 && resolvedSubjects.length > 0) {
+      const subjectTestsResults = await Promise.allSettled(
+        resolvedSubjects.map(async (subj) => {
+          const subjId = String(subj.id ?? subj._id ?? '');
+          if (!subjId) return [];
+          const raw = await getData<unknown>(`${ENDPOINTS.SUBJECTS}/${subjId}/tests?is_published=true`);
+          return normalizeAvailableTestsArray(raw, subj.name)
+            .filter((item) => item.isPublished ?? true)
+            .map((normalized) => {
+              const enriched = userTestsById.get(normalized.id);
+              return enriched
+                ? {
+                    ...normalized,
+                    ...enriched,
+                    subjectName: enriched.subjectName || normalized.subjectName,
+                    testType: normalized.testType || enriched.testType || null,
+                  }
+                : normalized;
+            });
+        }),
+      );
+
+      for (const res of subjectTestsResults) {
+        if (res.status === 'fulfilled') {
+          for (const test of res.value) {
+            if (test.id && !seen.has(test.id)) {
+              seen.add(test.id);
+              resolvedTests.push(test);
+            }
+          }
+        }
+      }
+    }
+
+    if (resolvedTests.length === 0 && userTestsList.length > 0) {
+      resolvedTests = userTestsList;
+    }
+
+    return resolvedTests.filter(
+      (test) =>
+        (test.isPublished ?? true) &&
+        (test.examId === examId || (Boolean(test.examId) && String(test.examId) === String(examId))),
+    );
+  },
 };
 
 export const formatDurationSeconds = (totalSeconds: number): string => {
