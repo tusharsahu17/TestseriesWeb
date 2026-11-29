@@ -32,6 +32,7 @@ export interface AvailableTestItem {
   totalMarks: number;
   isFree: boolean;
   isPublished?: boolean;
+  testType?: string | null;
   difficulty?: string;
   startTime?: string | null;
   endTime?: string | null;
@@ -265,4 +266,25 @@ export interface CombinedDashboardData {
   performance: PerformanceAnalytics;
   notifications: NotificationsResponse;
 }
+
+export interface StudentProfile {
+  id: string | number;
+  username: string;
+  role: string;
+  status?: string;
+  subscription_status?: string;
+  created_at?: string;
+  name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  last_login_at?: string | null;
+  last_active_at?: string | null;
+}
+
+export interface UpdateProfilePayload {
+  username?: string;
+  name?: string;
+  email?: string;
+}
+
 

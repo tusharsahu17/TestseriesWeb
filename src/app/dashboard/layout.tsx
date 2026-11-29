@@ -6,6 +6,7 @@ import {
   selectIsAuthenticated,
   selectAuthUser,
   logout,
+  setAuthUser,
 } from "../auth/authSlice";
 import {
   fetchDashboardNotifications,
@@ -28,6 +29,7 @@ import {
   Home,
   LogOut,
   Menu,
+  PlayCircle,
   Search,
   X,
 } from "lucide-react";
@@ -35,6 +37,7 @@ import {
   formatRelativeTime,
   getNotificationMeta,
 } from "../../components/dashboard/notificationMeta";
+import ProfileModal from "../../components/dashboard/ProfileModal";
 import type { UserNotification } from "../../types/dashboard";
 import "./dashboard.css";
 
@@ -55,6 +58,7 @@ export default function DashboardLayout({
   const [isMounted, setIsMounted] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const notifRef = useRef<HTMLDivElement | null>(null);
 
@@ -142,10 +146,11 @@ export default function DashboardLayout({
   const safeUnreadCount = isMounted ? unreadCount : 0;
 
   const navItems = [
-    { name: "Dashboard", href: "/dashboard", Icon: Home },
-    { name: "Available Tests", href: "/dashboard/tests", Icon: Compass },
     { name: "My Exams", href: "/dashboard/exams", Icon: BookOpen },
+    { name: "Available Tests", href: "/dashboard/tests", Icon: Compass },
+    { name: "Analytics", href: "/dashboard", Icon: Home },
     { name: "Study Material", href: "/dashboard/pdfs", Icon: FileText },
+    { name: "Videos", href: "/dashboard/videos", Icon: PlayCircle },
     { name: "Results", href: "/dashboard/results", Icon: ClipboardList },
     {
       name: "Performance",
@@ -182,7 +187,15 @@ export default function DashboardLayout({
         <div>
           <div className="flex items-center justify-between">
             <div className="dashboard-logo">
-              <div className="dashboard-logo-icon">✦</div>
+              <div className="dashboard-logo-icon">
+                <img
+                  src="/cec-logo.png"
+                  alt="CEC Logo"
+                  width={80}
+                  height={80}
+                  className="h-full w-full object-contain"
+                />
+              </div>
               <span>CEC</span>
             </div>
             <button
@@ -241,7 +254,13 @@ export default function DashboardLayout({
         {/* Mobile header */}
         <div className="dashboard-mobile-header">
           <div className="dashboard-mobile-logo">
-            <div className="dashboard-mobile-logo-icon">✦</div>
+            <div className="dashboard-mobile-logo-icon">
+              <img
+                src="/cec-logo.png"
+                alt="CEC Logo"
+                className="h-full w-full object-contain"
+              />
+            </div>
             CEC
           </div>
           <div className="flex items-center gap-3">
@@ -268,7 +287,7 @@ export default function DashboardLayout({
 
         {/* Desktop Topbar */}
         <header className="dashboard-topbar">
-          <form onSubmit={handleSearchSubmit} className="dashboard-search">
+          {/* <form onSubmit={handleSearchSubmit} className="dashboard-search">
             <Search size={15} className="dashboard-search-icon" />
             <input
               type="text"
@@ -276,7 +295,7 @@ export default function DashboardLayout({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
-          </form>
+          </form> */}
 
           <div className="dashboard-top-actions ml-auto">
             {/* Notification Bell + Dropdown */}
@@ -378,19 +397,45 @@ export default function DashboardLayout({
               )}
             </div>
 
-            <div className="dashboard-profile">
+            <button
+              type="button"
+              onClick={() => setIsProfileOpen(true)}
+              className="dashboard-profile cursor-pointer text-left hover:opacity-85 transition-opacity"
+              aria-label="Open profile"
+            >
               <div className="dashboard-avatar">{initials}</div>
               <div className="dashboard-profile-info">
                 <strong>{displayName}</strong>
-                <span className="capitalize">{roleLabel.toLowerCase()}</span>
+                {/* <span className="capitalize">{roleLabel.toLowerCase()}</span> */}
               </div>
-            </div>
+            </button>
           </div>
         </header>
 
         {/* Content (Injected per page) */}
         <section className="dashboard-content">{children}</section>
       </main>
+
+      <ProfileModal
+        isOpen={isProfileOpen}
+        onClose={() => setIsProfileOpen(false)}
+        onLogout={handleLogout}
+        onProfileSynced={(profile) => {
+          dispatch(
+            setAuthUser({
+              ...(authUser ?? { id: profile.id }),
+              ...profile,
+              id: profile.id || authUser?.id || "",
+              name: profile.name ?? undefined,
+              email: profile.email ?? undefined,
+            }),
+          );
+        }}
+        user={isMounted ? authUser : null}
+        displayName={displayName}
+        initials={initials}
+        roleLabel={roleLabel}
+      />
     </div>
   );
 }
