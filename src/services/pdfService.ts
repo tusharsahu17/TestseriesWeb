@@ -5,8 +5,12 @@ import type {
   GetPdfsParams,
   PdfCategory,
   PdfDocument,
+  PdfExamFolder,
+  PdfFolderPdfsResponse,
   PdfListResponse,
   PdfPaginationMeta,
+  PdfSubCategory,
+  UploadPdfPayload,
 } from '../types/pdf';
 
 type RawRecord = Record<string, unknown>;
@@ -68,10 +72,23 @@ export const normalizePdfDocument = (raw: unknown): PdfDocument => {
   const updatedAt = asString(r.updated_at) || asString(r.updatedAt) || undefined;
 
   const baseUrl = getBaseUrl();
+  const resolveUrl = (rawUrl: string): string => {
+    if (!rawUrl) return '';
+    return rawUrl.startsWith('http')
+      ? rawUrl
+      : `${baseUrl}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`;
+  };
+
   let fullUrl = asString(r.fullUrl) || asString(r.full_url);
   if (!fullUrl && fileUrl) {
-    fullUrl = fileUrl.startsWith('http') ? fileUrl : `${baseUrl}${fileUrl.startsWith('/') ? '' : '/'}${fileUrl}`;
+    fullUrl = resolveUrl(fileUrl);
   }
+
+  const rawViewFullUrl = asString(r.viewFullUrl) || asString(r.view_full_url);
+  const viewFullUrl = rawViewFullUrl ? resolveUrl(rawViewFullUrl) : null;
+
+  const rawDownloadFullUrl = asString(r.downloadFullUrl) || asString(r.download_full_url);
+  const downloadFullUrl = rawDownloadFullUrl ? resolveUrl(rawDownloadFullUrl) : null;
 
   return {
     id,
@@ -89,6 +106,8 @@ export const normalizePdfDocument = (raw: unknown): PdfDocument => {
     createdAt,
     updatedAt,
     fullUrl: fullUrl || null,
+    viewFullUrl,
+    downloadFullUrl,
   };
 };
 
@@ -116,6 +135,64 @@ export const normalizePdfCategory = (raw: unknown): PdfCategory => {
     updatedAt,
     pdfCount,
     pdfs,
+  };
+};
+
+/**
+ * Normalizes raw subcategory data inside an exam folder
+ */
+export const normalizePdfSubCategory = (raw: unknown): PdfSubCategory => {
+  const r = asRecord(raw);
+  const id = asNumber(r.id, 0);
+  const name = asString(r.name, 'Untitled Subcategory');
+  const description = r.description ? asString(r.description) : null;
+  const parentIdRaw = r.parentId ?? r.parent_id;
+  const parentId = parentIdRaw !== undefined && parentIdRaw !== null ? asNumber(parentIdRaw, 0) : null;
+  const rawPdfs = Array.isArray(r.pdfs) ? r.pdfs : [];
+  const pdfs = rawPdfs.length > 0 ? rawPdfs.map(normalizePdfDocument) : undefined;
+  const pdfCount = asNumber(r.pdfCount ?? r.pdf_count, pdfs ? pdfs.length : 0);
+
+  return {
+    id,
+    name,
+    description,
+    parentId,
+    pdfCount,
+    pdfs,
+    createdAt: asString(r.created_at) || asString(r.createdAt) || undefined,
+    updatedAt: asString(r.updated_at) || asString(r.updatedAt) || undefined,
+  };
+};
+
+/**
+ * Normalizes raw exam folder data (e.g. SSC, CG PSC, UPSC) with subCategories
+ */
+export const normalizePdfExamFolder = (raw: unknown): PdfExamFolder => {
+  const r = asRecord(raw);
+  const id = asNumber(r.id, 0);
+  const name = asString(r.name, 'Untitled Exam');
+  const description = r.description ? asString(r.description) : null;
+
+  const rawSubs = Array.isArray(r.subCategories)
+    ? r.subCategories
+    : Array.isArray(r.sub_categories)
+      ? r.sub_categories
+      : Array.isArray(r.children)
+        ? r.children
+        : [];
+
+  const subCategories = rawSubs.map(normalizePdfSubCategory);
+  const computedSubCount = subCategories.reduce((sum, sub) => sum + (sub.pdfCount || 0), 0);
+  const pdfCount = asNumber(r.pdfCount ?? r.pdf_count, computedSubCount);
+
+  return {
+    id,
+    name,
+    description,
+    pdfCount,
+    subCategories,
+    createdAt: asString(r.created_at) || asString(r.createdAt) || undefined,
+    updatedAt: asString(r.updated_at) || asString(r.updatedAt) || undefined,
   };
 };
 
@@ -178,6 +255,102 @@ export const pdfService = {
     const count = asNumber(rec.count, pdfs.length);
 
     return { category, count, pdfs };
+  },
+
+  /**
+   * Fetch Exam Folders & Subcategories (SSC, CG PSC, UPSC -> Notes, Question Paper)
+   * GET /api/pdfs
+   */
+  async getExamFolders(): Promise<PdfExamFolder[]> {
+    const raw = await getData(ENDPOINTS.PDFS);
+    const rec = asRecord(raw);
+
+    let list: unknown[] = [];
+    if (Array.isArray(raw)) {
+      list = raw;
+    } else if (Array.isArray(rec.data)) {
+      list = rec.data;
+    } else if (Array.isArray(rec.folders)) {
+      list = rec.folders;
+    }
+
+    return list.map(normalizePdfExamFolder);
+  },
+
+  /**
+   * Fetch PDFs inside a clicked subcategory
+   * GET /api/pdfs?folderId={subCategoryId}
+   */
+  async getPdfsByFolder(folderId: number | string): Promise<PdfFolderPdfsResponse> {
+    const raw = await getData(ENDPOINTS.PDFS, { folderId });
+    const rec = asRecord(raw);
+
+    const list = Array.isArray(rec.data)
+      ? rec.data
+      : Array.isArray(raw)
+        ? raw
+        : Array.isArray(rec.pdfs)
+          ? rec.pdfs
+          : [];
+
+    const data = list.map(normalizePdfDocument);
+    const count = asNumber(rec.count, data.length);
+
+    const rawFolder = asRecord(rec.folder);
+    const folder =
+      Object.keys(rawFolder).length > 0
+        ? {
+            id: asNumber(rawFolder.id, Number(folderId)),
+            name: asString(rawFolder.name, 'Subcategory'),
+            parentId:
+              rawFolder.parentId !== undefined || rawFolder.parent_id !== undefined
+                ? asNumber(rawFolder.parentId ?? rawFolder.parent_id, 0)
+                : null,
+            parentName:
+              asString(rawFolder.parentName) || asString(rawFolder.parent_name) || null,
+          }
+        : null;
+
+    return {
+      success: typeof rec.success === 'boolean' ? rec.success : true,
+      folder,
+      count,
+      data,
+    };
+  },
+
+  /**
+   * Upload a PDF into Exam > Subcategory (Admin)
+   * POST /api/pdfs (multipart/form-data)
+   */
+  async uploadPdf(payload: UploadPdfPayload): Promise<PdfDocument> {
+    const formData = new FormData();
+    formData.append('file', payload.file);
+
+    if (payload.categoryId !== undefined && payload.categoryId !== '') {
+      formData.append('categoryId', String(payload.categoryId));
+    }
+    if (payload.parentCategoryName) {
+      formData.append('parentCategoryName', payload.parentCategoryName);
+    }
+    if (payload.categoryName) {
+      formData.append('categoryName', payload.categoryName);
+    }
+    if (payload.title?.trim()) {
+      formData.append('title', payload.title.trim());
+    }
+    if (payload.description?.trim()) {
+      formData.append('description', payload.description.trim());
+    }
+
+    const response = await apiClient.post(ENDPOINTS.PDFS, formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    });
+    const rec = asRecord(response.data);
+    const target = rec.data ? rec.data : rec;
+    return normalizePdfDocument(target);
   },
 
   /**
@@ -264,7 +437,11 @@ export const pdfService = {
    * Downloads a PDF document programmatically using apiClient (with Bearer token)
    * falls back to window.open if blob download fails.
    */
-  async downloadPdfFile(id: number | string, originalName?: string): Promise<void> {
+  async downloadPdfFile(
+    id: number | string,
+    originalName?: string,
+    downloadFullUrl?: string | null,
+  ): Promise<void> {
     try {
       const response = await apiClient.get<Blob>(`${ENDPOINTS.PDFS}/${id}/download`, {
         responseType: 'blob',
@@ -281,7 +458,7 @@ export const pdfService = {
       setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
     } catch {
       // Fallback to direct navigation / download URL
-      const directUrl = this.getDownloadUrl(id);
+      const directUrl = downloadFullUrl || this.getDownloadUrl(id);
       window.open(directUrl, '_blank');
     }
   },

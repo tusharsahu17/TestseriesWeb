@@ -8,6 +8,27 @@ export interface PdfCategory {
   pdfs?: PdfDocument[];
 }
 
+export interface PdfSubCategory {
+  id: number;
+  name: string;
+  description?: string | null;
+  parentId?: number | null;
+  pdfCount: number;
+  pdfs?: PdfDocument[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface PdfExamFolder {
+  id: number;
+  name: string;
+  description?: string | null;
+  pdfCount: number;
+  subCategories: PdfSubCategory[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface PdfDocument {
   id: number;
   categoryId: number;
@@ -27,6 +48,8 @@ export interface PdfDocument {
   createdAt: string;
   updatedAt?: string;
   fullUrl?: string | null;
+  viewFullUrl?: string | null;
+  downloadFullUrl?: string | null;
 }
 
 export interface PdfPaginationMeta {
@@ -43,7 +66,29 @@ export interface PdfListResponse {
   total?: number;
 }
 
+export interface PdfFolderPdfsResponse {
+  success?: boolean;
+  folder?: {
+    id: number;
+    name: string;
+    parentId?: number | null;
+    parentName?: string | null;
+  } | null;
+  count: number;
+  data: PdfDocument[];
+}
+
+export interface UploadPdfPayload {
+  file: File;
+  parentCategoryName?: string;
+  categoryName?: string;
+  categoryId?: number | string;
+  title?: string;
+  description?: string;
+}
+
 export interface GetPdfsParams {
+  folderId?: number | string;
   categoryId?: number | string;
   categoryName?: string;
   search?: string;

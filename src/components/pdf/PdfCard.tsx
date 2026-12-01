@@ -27,9 +27,13 @@ export function PdfCard({ pdf, onPreview, viewMode = 'grid' }: PdfCardProps) {
     if (isDownloading) return;
     setIsDownloading(true);
     try {
-      await pdfService.downloadPdfFile(pdf.id, pdf.originalName || `${pdf.title}.pdf`);
+      await pdfService.downloadPdfFile(
+        pdf.id,
+        pdf.originalName || `${pdf.title}.pdf`,
+        pdf.downloadFullUrl,
+      );
     } catch {
-      window.open(pdfService.getDownloadUrl(pdf.id), '_blank');
+      window.open(pdf.downloadFullUrl || pdfService.getDownloadUrl(pdf.id), '_blank');
     } finally {
       setIsDownloading(false);
     }
@@ -37,7 +41,11 @@ export function PdfCard({ pdf, onPreview, viewMode = 'grid' }: PdfCardProps) {
 
   const handleOpenExternal = (e: React.MouseEvent) => {
     e.stopPropagation();
-    window.open(pdfService.getViewUrl(pdf.id), '_blank', 'noopener,noreferrer');
+    window.open(
+      pdf.viewFullUrl || pdfService.getViewUrl(pdf.id),
+      '_blank',
+      'noopener,noreferrer',
+    );
   };
 
   if (viewMode === 'list') {

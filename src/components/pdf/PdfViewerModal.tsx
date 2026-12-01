@@ -46,7 +46,7 @@ export function PdfViewerModal({ pdf, isOpen, onClose }: PdfViewerModalProps) {
         }
       } catch {
         if (active) {
-          const directUrl = pdfService.getViewUrl(pdf.id);
+          const directUrl = pdf.viewFullUrl || pdfService.getViewUrl(pdf.id);
           setBlobUrl(directUrl);
           setIsLoading(false);
         }
@@ -87,21 +87,25 @@ export function PdfViewerModal({ pdf, isOpen, onClose }: PdfViewerModalProps) {
     if (isDownloading) return;
     setIsDownloading(true);
     try {
-      await pdfService.downloadPdfFile(pdf.id, pdf.originalName || `${pdf.title}.pdf`);
+      await pdfService.downloadPdfFile(
+        pdf.id,
+        pdf.originalName || `${pdf.title}.pdf`,
+        pdf.downloadFullUrl,
+      );
     } catch {
       // Fallback
-      window.open(pdfService.getDownloadUrl(pdf.id), '_blank');
+      window.open(pdf.downloadFullUrl || pdfService.getDownloadUrl(pdf.id), '_blank');
     } finally {
       setIsDownloading(false);
     }
   };
 
   const handleOpenExternal = () => {
-    const targetUrl = blobUrl || pdfService.getViewUrl(pdf.id);
+    const targetUrl = blobUrl || pdf.viewFullUrl || pdfService.getViewUrl(pdf.id);
     window.open(targetUrl, '_blank', 'noopener,noreferrer');
   };
 
-  const directViewUrl = pdfService.getViewUrl(pdf.id);
+  const directViewUrl = pdf.viewFullUrl || pdfService.getViewUrl(pdf.id);
 
   return (
     <div

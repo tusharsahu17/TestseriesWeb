@@ -1,439 +1,494 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
+  ArrowLeft,
   BookOpen,
-  FileCheck2,
+  ChevronRight,
+  Download,
+  ExternalLink,
+  Eye,
+  FileQuestion,
   FileText,
-  Filter,
-  Grid3X3,
-  HardDrive,
-  LayoutList,
+  FolderOpen,
   Loader2,
-  RefreshCw,
+  NotebookPen,
   Search,
-  SlidersHorizontal,
   X,
 } from "lucide-react";
-import { PdfCard } from "../../../components/pdf/PdfCard";
-import { PdfViewerModal } from "../../../components/pdf/PdfViewerModal";
-import { formatFileSize, pdfService } from "../../../services/pdfService";
-import type { PdfCategory, PdfDocument } from "../../../types/pdf";
+import {
+  examPdfService,
+  formatBytes,
+  formatDate,
+  type StudentExamCategory,
+  type StudentExamPdf,
+  type StudentPdfSubcategory,
+} from "../../../services/examPdfService";
 
-type SortOption =
-  | "newest"
-  | "oldest"
-  | "title-asc"
-  | "title-desc"
-  | "size-desc"
-  | "size-asc";
+function getCategoryAccent(name: string) {
+  const upper = name.toUpperCase();
+  if (upper.includes("SSC")) {
+    return "from-indigo-500 to-blue-600 shadow-indigo-200";
+  }
+  if (upper.includes("RAILWAY") || upper.includes("RRB")) {
+    return "from-emerald-500 to-teal-600 shadow-emerald-200";
+  }
+  if (
+    upper.includes("BANK") ||
+    upper.includes("IBPS") ||
+    upper.includes("SBI")
+  ) {
+    return "from-amber-500 to-orange-600 shadow-amber-200";
+  }
+  return "from-purple-500 to-violet-600 shadow-purple-200";
+}
 
-function PdfsContent() {
-  const searchParams = useSearchParams();
-  const categoryParam =
-    searchParams.get("category") || searchParams.get("categoryId");
+function StudyMaterialsContent() {
+  const [categories, setCategories] = useState<StudentExamCategory[]>([]);
+  const [selectedCategory, setSelectedCategory] =
+    useState<StudentExamCategory | null>(null);
+  const [subcategories, setSubcategories] = useState<StudentPdfSubcategory[]>(
+    [],
+  );
+  const [selectedSubcategory, setSelectedSubcategory] =
+    useState<StudentPdfSubcategory | null>(null);
 
-  const [categories, setCategories] = useState<PdfCategory[]>([]);
-  const [pdfs, setPdfs] = useState<PdfDocument[]>([]);
-  const [selectedCategoryOverride, setSelectedCategoryOverride] = useState<
-    string | null
-  >(null);
-  const selectedCategoryId =
-    selectedCategoryOverride ?? (categoryParam || "ALL");
-  const [searchQuery, setSearchQuery] = useState<string>("");
-  const [sortBy, setSortBy] = useState<SortOption>("newest");
-  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [pdfs, setPdfs] = useState<StudentExamPdf[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortOption, setSortOption] = useState<
+    "uploaded_at:DESC" | "uploaded_at:ASC" | "title:ASC"
+  >("uploaded_at:DESC");
 
-  // Normalize current category value for dropdown select
-  const currentCategoryValue = useMemo(() => {
-    if (selectedCategoryId === "ALL") return "ALL";
-    const matched = categories.find(
-      (c) =>
-        String(c.id) === selectedCategoryId ||
-        c.name.toLowerCase() === selectedCategoryId.toLowerCase(),
-    );
-    return matched ? String(matched.id) : selectedCategoryId;
-  }, [selectedCategoryId, categories]);
-
-  const [isLoading, setIsLoading] = useState(true);
-  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadingCategories, setLoadingCategories] = useState(true);
+  const [loadingSubcategories, setLoadingSubcategories] = useState(false);
+  const [loadingPdfs, setLoadingPdfs] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Active modal preview state
-  const [previewPdf, setPreviewPdf] = useState<PdfDocument | null>(null);
+  const [previewPdf, setPreviewPdf] = useState<StudentExamPdf | null>(null);
 
-  const loadData = useCallback(async () => {
+  const loadCategories = useCallback(async () => {
+    setLoadingCategories(true);
+    setError(null);
     try {
-      setError(null);
-      // Fetch categories with nested PDFs (one efficient call)
-      const fetchedCategories = await pdfService.getAllCategories({
-        includePdfs: true,
-      });
-      setCategories(fetchedCategories);
-
-      // Also fetch all PDFs list
-      const pdfResponse = await pdfService.getAllPdfs();
-      let allPdfs = pdfResponse.data;
-
-      // If backend getAllPdfs returned empty but categories had PDFs, aggregate from categories
-      if (allPdfs.length === 0 && fetchedCategories.length > 0) {
-        const aggregated: PdfDocument[] = [];
-        for (const cat of fetchedCategories) {
-          if (cat.pdfs && cat.pdfs.length > 0) {
-            aggregated.push(...cat.pdfs);
-          }
-        }
-        allPdfs = aggregated;
-      }
-
-      setPdfs(allPdfs);
+      const data = await examPdfService.getCategories();
+      setCategories(data);
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : "Failed to load study material";
-      setError(msg);
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to load study material categories",
+      );
     } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
+      setLoadingCategories(false);
     }
   }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      void loadData();
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [loadData]);
+    void loadCategories();
+  }, [loadCategories]);
 
-  const handleRefresh = () => {
-    setIsRefreshing(true);
-    void loadData();
+  const loadPdfsForSubcategory = useCallback(
+    async (
+      categoryId: number,
+      subcategoryId: number,
+      search = "",
+      sort = sortOption,
+    ) => {
+      setLoadingPdfs(true);
+      setError(null);
+      try {
+        const [sortBy, order] = sort.split(":") as [string, "ASC" | "DESC"];
+        const res = await examPdfService.getPdfs({
+          categoryId,
+          subcategoryId,
+          search: search.trim() || undefined,
+          sortBy,
+          order,
+          limit: 100,
+        });
+        setPdfs(res.pdfs);
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Failed to load PDFs");
+        setPdfs([]);
+      } finally {
+        setLoadingPdfs(false);
+      }
+    },
+    [sortOption],
+  );
+
+  const handleSelectCategory = async (category: StudentExamCategory) => {
+    setSelectedCategory(category);
+    setSelectedSubcategory(null);
+    setPdfs([]);
+    setSearchQuery("");
+    setLoadingSubcategories(true);
+    setError(null);
+    try {
+      const res = await examPdfService.getCategorySubcategories(category.id);
+      setSubcategories(res.subcategories);
+      if (res.subcategories.length > 0) {
+        const firstSub = res.subcategories[0];
+        setSelectedSubcategory(firstSub);
+        await loadPdfsForSubcategory(category.id, firstSub.id, "", sortOption);
+      }
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : "Failed to load subcategories",
+      );
+    } finally {
+      setLoadingSubcategories(false);
+    }
   };
 
-  // Filter & Sort
-  const filteredPdfs = useMemo(() => {
-    let result = [...pdfs];
-
-    // Category filter
-    if (selectedCategoryId !== "ALL") {
-      const catIdNum = Number(selectedCategoryId);
-      result = result.filter(
-        (p) =>
-          p.categoryId === catIdNum ||
-          String(p.categoryId) === selectedCategoryId ||
-          p.categoryName?.toLowerCase() === selectedCategoryId.toLowerCase(),
-      );
-    }
-
-    // Search query filter
-    const query = searchQuery.trim().toLowerCase();
-    if (query) {
-      result = result.filter(
-        (p) =>
-          p.title.toLowerCase().includes(query) ||
-          p.description?.toLowerCase().includes(query) ||
-          p.originalName.toLowerCase().includes(query) ||
-          p.categoryName?.toLowerCase().includes(query),
-      );
-    }
-
-    // Sorting
-    result.sort((a, b) => {
-      switch (sortBy) {
-        case "newest":
-          return (
-            new Date(b.createdAt || 0).getTime() -
-            new Date(a.createdAt || 0).getTime()
-          );
-        case "oldest":
-          return (
-            new Date(a.createdAt || 0).getTime() -
-            new Date(b.createdAt || 0).getTime()
-          );
-        case "title-asc":
-          return a.title.localeCompare(b.title);
-        case "title-desc":
-          return b.title.localeCompare(a.title);
-        case "size-desc":
-          return (b.fileSize || 0) - (a.fileSize || 0);
-        case "size-asc":
-          return (a.fileSize || 0) - (b.fileSize || 0);
-        default:
-          return 0;
-      }
-    });
-
-    return result;
-  }, [pdfs, selectedCategoryId, searchQuery, sortBy]);
-
-  // Total stats
-  const totalPdfsCount = pdfs.length;
-  const totalCategoriesCount = categories.length;
-  const totalStorageBytes = pdfs.reduce((acc, p) => acc + (p.fileSize || 0), 0);
-
-  if (isLoading) {
-    return (
-      <div className="flex flex-col items-center justify-center py-32">
-        <Loader2 className="h-10 w-10 animate-spin text-indigo-600 mb-3" />
-        <p className="text-sm font-medium text-slate-500">
-          Loading study material and PDFs...
-        </p>
-      </div>
+  const handleSelectSubcategory = async (sub: StudentPdfSubcategory) => {
+    if (!selectedCategory) return;
+    setSelectedSubcategory(sub);
+    await loadPdfsForSubcategory(
+      selectedCategory.id,
+      sub.id,
+      searchQuery,
+      sortOption,
     );
-  }
+  };
+
+  const handleBackToCategories = () => {
+    setSelectedCategory(null);
+    setSelectedSubcategory(null);
+    setSubcategories([]);
+    setPdfs([]);
+    setSearchQuery("");
+    setError(null);
+  };
+
+  const filteredCategories = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return categories;
+    return categories.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        (c.description && c.description.toLowerCase().includes(q)),
+    );
+  }, [categories, searchQuery]);
+
+  const filteredPdfs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = q
+      ? pdfs.filter(
+          (p) =>
+            p.title.toLowerCase().includes(q) ||
+            (p.description && p.description.toLowerCase().includes(q)) ||
+            p.originalName.toLowerCase().includes(q),
+        )
+      : [...pdfs];
+
+    list.sort((a, b) => {
+      if (sortOption === "title:ASC") return a.title.localeCompare(b.title);
+      if (sortOption === "uploaded_at:ASC") {
+        return (
+          new Date(a.uploadedAt).getTime() - new Date(b.uploadedAt).getTime()
+        );
+      }
+      return (
+        new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime()
+      );
+    });
+    return list;
+  }, [pdfs, searchQuery, sortOption]);
 
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="dashboard-welcome">
-        <div>
-          <h1>Study Material & Documents</h1>
-          {/* <p>
-            Browse and download question papers, syllabus, revision notes,
-            formula sheets, and solution PDFs.
-          </p> */}
-        </div>
-      </div>
-      {/* Search, Filter, Sort, and View Controls */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3 rounded-2xl bg-white border border-slate-200 shadow-sm">
-        {/* Search input */}
-        <div className="relative flex-1">
-          <Search
-            size={16}
-            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
-          />
-          <input
-            type="text"
-            placeholder="Search by title, description, or file name..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-10 pr-9 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
-          />
-          {searchQuery && (
+      {/* Header */}
+      <div className="flex flex-col gap-3">
+        {selectedCategory && (
+          <div>
             <button
-              type="button"
-              onClick={() => setSearchQuery("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+              onClick={handleBackToCategories}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
-              <X size={15} />
-            </button>
-          )}
-        </div>
-
-        {/* Right side controls: Category Filter, Sort & View Toggle */}
-        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0">
-          <div className="flex items-center gap-2">
-            <select
-              value={currentCategoryValue}
-              onChange={(e) => setSelectedCategoryOverride(e.target.value)}
-              className="text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer max-w-[180px] sm:max-w-[220px] truncate"
-              title="Filter by category"
-            >
-              <option value="ALL">All Categories ({totalPdfsCount})</option>
-              {categories.map((cat) => (
-                <option key={cat.id} value={String(cat.id)}>
-                  {cat.name} ({cat.pdfCount || (cat.pdfs ? cat.pdfs.length : 0)}
-                  )
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
-              className="text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
-            >
-              <option value="newest">Newest First</option>
-              <option value="oldest">Oldest First</option>
-              <option value="title-asc">Title: A to Z</option>
-              <option value="title-desc">Title: Z to A</option>
-              <option value="size-desc">Size: Largest First</option>
-              <option value="size-asc">Size: Smallest First</option>
-            </select>
-          </div>
-
-          <div className="flex items-center border border-slate-200 rounded-xl p-0.5 bg-slate-50">
-            <button
-              type="button"
-              onClick={() => setViewMode("grid")}
-              className={`p-1.5 rounded-lg transition cursor-pointer ${
-                viewMode === "grid"
-                  ? "bg-white text-indigo-600 shadow-xs"
-                  : "text-slate-400 hover:text-slate-600"
-              }`}
-              title="Grid view"
-            >
-              <Grid3X3 size={15} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("list")}
-              className={`p-1.5 rounded-lg transition cursor-pointer ${
-                viewMode === "list"
-                  ? "bg-white text-indigo-600 shadow-xs"
-                  : "text-slate-400 hover:text-slate-600"
-              }`}
-              title="List view"
-            >
-              <LayoutList size={15} />
+              <ArrowLeft className="w-4 h-4" />
+              Go Back
             </button>
           </div>
-        </div>
-      </div>
-      {error && (
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-700">
-          <div className="flex items-center gap-2.5">
-            <AlertCircle size={18} />
-            <span>{error}</span>
-          </div>
-          <button
-            type="button"
-            onClick={loadData}
-            className="rounded-lg bg-rose-100 px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-200 cursor-pointer"
-          >
-            Retry
-          </button>
-        </div>
-      )}
-
-      {/* Summary KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
-        <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-            <FileCheck2 size={22} />
-          </div>
-          <div>
-            <div className="text-xl sm:text-2xl font-bold text-slate-900">
-              {totalPdfsCount}
-            </div>
-            <div className="text-xs font-medium text-slate-500">
-              Available PDFs
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-purple-600">
-            <BookOpen size={22} />
-          </div>
-          <div>
-            <div className="text-xl sm:text-2xl font-bold text-slate-900">
-              {totalCategoriesCount}
-            </div>
-            <div className="text-xs font-medium text-slate-500">Categories</div>
-          </div>
-        </div>
-
-        {/* <div className="col-span-2 sm:col-span-1 flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-            <HardDrive size={22} />
-          </div>
-          <div>
-            <div className="text-xl sm:text-2xl font-bold text-slate-900">
-              {formatFileSize(totalStorageBytes)}
-            </div>
-            <div className="text-xs font-medium text-slate-500">Study Resources</div>
-          </div>
-        </div> */}
-      </div>
-
-      {/* Category Results Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-            {selectedCategoryId === "ALL"
-              ? "All Documents"
-              : categories.find(
-                  (c) =>
-                    String(c.id) === selectedCategoryId ||
-                    c.name.toLowerCase() === selectedCategoryId.toLowerCase(),
-                )?.name || "Filtered Documents"}
-          </span>
-          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
-            {filteredPdfs.length}
-          </span>
-        </div>
-        {selectedCategoryId !== "ALL" && (
-          <button
-            type="button"
-            onClick={() => setSelectedCategoryOverride("ALL")}
-            className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer"
-          >
-            Show all ({totalPdfsCount})
-          </button>
         )}
+        <div>
+          {/* <div className="flex items-center gap-2 text-xs text-slate-500 mb-1">
+            <button
+              onClick={handleBackToCategories}
+              className="hover:text-indigo-600 font-medium"
+            >
+              Study Materials
+            </button>
+            {selectedCategory && (
+              <>
+                <ChevronRight className="w-3.5 h-3.5" />
+                <span className="text-slate-800 font-semibold">
+                  {selectedCategory.name}
+                </span>
+              </>
+            )}
+            {selectedSubcategory && (
+              <>
+                <ChevronRight className="w-3.5 h-3.5" />
+                <span className="text-indigo-600 font-semibold">
+                  {selectedSubcategory.name}
+                </span>
+              </>
+            )}
+          </div> */}
+          <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2.5">
+            <BookOpen className="w-6 h-6 text-indigo-600" />
+            {selectedCategory
+              ? `${selectedCategory.name} — Study Materials`
+              : "Study Materials & PDF Library"}
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">
+            {selectedCategory
+              ? "Switch between Notes and Question Papers to view or download PDFs."
+              : "Select an exam category to browse Notes and Question Papers."}
+          </p>
+        </div>
       </div>
 
-      {/* PDF List / Grid */}
-      {filteredPdfs.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-12 text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 mb-3">
-            <FileText size={28} />
-          </div>
-          <h3 className="text-base font-bold text-slate-800">
-            No documents found
-          </h3>
-          <p className="mt-1 text-xs text-slate-500 max-w-sm mx-auto">
-            {searchQuery
-              ? `No PDFs matched your search "${searchQuery}". Try different keywords or clear your search.`
-              : "There are currently no study documents uploaded in this category."}
-          </p>
-          {(searchQuery || selectedCategoryId !== "ALL") && (
-            <div className="mt-4 flex justify-center gap-2">
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                >
-                  Clear Search
-                </button>
-              )}
-              {selectedCategoryId !== "ALL" && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedCategoryOverride("ALL")}
-                  className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 cursor-pointer"
-                >
-                  View All Categories
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      ) : viewMode === "grid" ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-          {filteredPdfs.map((pdf) => (
-            <PdfCard
-              key={pdf.id}
-              pdf={pdf}
-              onPreview={(item) => setPreviewPdf(item)}
-              viewMode="grid"
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {filteredPdfs.map((pdf) => (
-            <PdfCard
-              key={pdf.id}
-              pdf={pdf}
-              onPreview={(item) => setPreviewPdf(item)}
-              viewMode="list"
-            />
-          ))}
+      {/* Error */}
+      {error && (
+        <div className="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{error}</span>
         </div>
       )}
 
-      {/* PDF In-Browser Preview Modal */}
-      <PdfViewerModal
-        pdf={previewPdf}
-        isOpen={Boolean(previewPdf)}
-        onClose={() => setPreviewPdf(null)}
-      />
+      {/* Search & Sort Bar */}
+
+      {/* Step 1: Exam Categories Grid */}
+      {!selectedCategory && (
+        <>
+          {loadingCategories ? (
+            <div className="flex items-center justify-center py-20">
+              <Loader2 className="w-8 h-8 animate-spin text-indigo-600" />
+            </div>
+          ) : filteredCategories.length === 0 ? (
+            <div className="text-center py-16 bg-white rounded-2xl border border-slate-200">
+              <FolderOpen className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+              <h3 className="text-base font-semibold text-slate-800">
+                No exam categories available
+              </h3>
+              <p className="text-sm text-slate-500 mt-1">
+                Check back soon for new study materials and question papers.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {filteredCategories.map((cat) => (
+                <button
+                  key={cat.id}
+                  onClick={() => void handleSelectCategory(cat)}
+                  className="text-left group bg-white rounded-2xl border border-slate-200 p-5 hover:border-indigo-300 hover:shadow-md transition-all"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div
+                      className={`w-12 h-12 rounded-xl bg-gradient-to-br ${getCategoryAccent(
+                        cat.name,
+                      )} text-white flex items-center justify-center shadow-sm`}
+                    >
+                      <BookOpen className="w-6 h-6" />
+                    </div>
+                    <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+                      {cat.totalPdfCount} PDFs
+                    </span>
+                  </div>
+
+                  <h3 className="text-lg font-bold text-slate-900 mt-4 group-hover:text-indigo-600 transition-colors">
+                    {cat.name}
+                  </h3>
+                  {cat.description && (
+                    <p className="text-xs text-slate-500 mt-1 line-clamp-2">
+                      {cat.description}
+                    </p>
+                  )}
+
+                  <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
+                    <span className="inline-flex items-center gap-1">
+                      <NotebookPen className="w-3.5 h-3.5 text-indigo-500" />
+                      Notes ({cat.notesCount})
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <FileQuestion className="w-3.5 h-3.5 text-emerald-500" />
+                      Question Papers ({cat.questionPapersCount})
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Step 2 & 3: Subcategory Tabs & PDFs */}
+      {selectedCategory && (
+        <div className="space-y-5">
+          {loadingSubcategories ? (
+            <div className="flex items-center justify-center py-12">
+              <Loader2 className="w-6 h-6 animate-spin text-indigo-600" />
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-3">
+              {subcategories.map((sub) => {
+                const isSelected = sub.id === selectedSubcategory?.id;
+                const Icon = sub.slug === "notes" ? NotebookPen : FileQuestion;
+                return (
+                  <button
+                    key={sub.id}
+                    onClick={() => void handleSelectSubcategory(sub)}
+                    className={`flex items-center gap-2.5 px-5 py-3 rounded-xl border text-sm font-semibold transition-all ${
+                      isSelected
+                        ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+                        : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                    <span>{sub.name}</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-xs ${
+                        isSelected
+                          ? "bg-white/20 text-white"
+                          : "bg-slate-100 text-slate-700"
+                      }`}
+                    >
+                      {sub.pdfCount}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {loadingPdfs ? (
+            <div className="flex items-center justify-center py-16">
+              <Loader2 className="w-7 h-7 animate-spin text-indigo-600" />
+            </div>
+          ) : filteredPdfs.length === 0 ? (
+            <div className="text-center py-16 bg-white rounded-2xl border border-slate-200">
+              <FileText className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+              <h3 className="text-base font-semibold text-slate-800">
+                No PDFs in {selectedCategory.name} → {selectedSubcategory?.name}
+              </h3>
+              <p className="text-sm text-slate-500 mt-1">
+                {searchQuery
+                  ? "Try clearing your search query."
+                  : "Documents uploaded by admin will appear here."}
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {filteredPdfs.map((pdf) => (
+                <div
+                  key={pdf.id}
+                  className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between hover:border-indigo-200 hover:shadow-sm transition-all"
+                >
+                  <div>
+                    <div className="flex items-start gap-3">
+                      <div className="w-11 h-11 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                        <FileText className="w-6 h-6" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="font-semibold text-slate-900 line-clamp-2">
+                          {pdf.title}
+                        </h3>
+                        <p className="text-xs text-slate-500 mt-1 truncate">
+                          {pdf.originalName}
+                        </p>
+                      </div>
+                    </div>
+                    {pdf.description && (
+                      <p className="text-xs text-slate-600 mt-3 line-clamp-2">
+                        {pdf.description}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="mt-4 pt-3 border-t border-slate-100 space-y-3">
+                    <div className="flex items-center justify-between text-xs text-slate-500">
+                      <span>{formatBytes(pdf.fileSize)}</span>
+                      <span>{formatDate(pdf.uploadedAt)}</span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        onClick={() => setPreviewPdf(pdf)}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        View PDF
+                      </button>
+                      <a
+                        href={examPdfService.getDownloadUrl(pdf.id)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-semibold hover:bg-emerald-100"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Download
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* PDF Preview Modal */}
+      {previewPdf && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200">
+              <div className="min-w-0">
+                <h3 className="font-semibold text-slate-900 truncate">
+                  {previewPdf.title}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {previewPdf.categoryName} → {previewPdf.subcategoryName} ·{" "}
+                  {formatBytes(previewPdf.fileSize)}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={examPdfService.getViewUrl(previewPdf.id)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Open Tab
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+                <a
+                  href={examPdfService.getDownloadUrl(previewPdf.id)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 text-xs font-medium text-white hover:bg-indigo-700"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download
+                </a>
+                <button
+                  onClick={() => setPreviewPdf(null)}
+                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+            <iframe
+              src={examPdfService.getViewUrl(previewPdf.id)}
+              title={previewPdf.title}
+              className="w-full h-[76vh] bg-slate-100"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -442,15 +497,12 @@ export default function PdfsPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex flex-col items-center justify-center py-32">
-          <Loader2 className="h-10 w-10 animate-spin text-indigo-600 mb-3" />
-          <p className="text-sm font-medium text-slate-500">
-            Loading study material...
-          </p>
+        <div className="flex items-center justify-center min-h-[60vh]">
+          <Loader2 className="w-8 h-8 animate-spin text-indigo-600" />
         </div>
       }
     >
-      <PdfsContent />
+      <StudyMaterialsContent />
     </Suspense>
   );
 }
